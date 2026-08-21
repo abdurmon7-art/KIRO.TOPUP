@@ -3,11 +3,14 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.api.PlayerInfoResult
 import com.example.data.local.AppDatabase
 import com.example.data.model.AddMoneyRequestEntity
 import com.example.data.model.AdminSettingsEntity
 import com.example.data.model.AuditLogEntity
 import com.example.data.model.DigitalCodeEntity
+import com.example.data.model.FreeFireApiConfigEntity
+import com.example.data.model.FreeFireRegionEntity
 import com.example.data.model.NotificationEntity
 import com.example.data.model.OrderEntity
 import com.example.data.model.ProductEntity
@@ -138,6 +141,15 @@ class TopUpViewModel(application: Application) : AndroidViewModel(application) {
     val auditLogs: StateFlow<List<AuditLogEntity>> = repository.getAuditLogsFlow()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val freeFireConfig: StateFlow<FreeFireApiConfigEntity?> = repository.getFreeFireConfigFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), FreeFireApiConfigEntity())
+
+    val allRegions: StateFlow<List<FreeFireRegionEntity>> = repository.getAllRegionsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val activeRegions: StateFlow<List<FreeFireRegionEntity>> = repository.getActiveRegionsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     // --- Search & Filter States ---
     val searchQuery = MutableStateFlow("")
     val selectedCategory = MutableStateFlow("All") // "All", "diamonds", "membership", "subscriptions", "special"
@@ -166,8 +178,11 @@ class TopUpViewModel(application: Application) : AndroidViewModel(application) {
     // --- Top-Up Checkout State ---
     val selectedProduct = MutableStateFlow<ProductEntity?>(null)
     val inputUid = MutableStateFlow("")
-    val inputServer = MutableStateFlow("Bangladesh (BD)")
+    val inputServer = MutableStateFlow("BD") // Region code or display name
+    val inputServerName = MutableStateFlow("Bangladesh (BD)")
     val detectedPlayerName = MutableStateFlow("")
+    val verifiedPlayerInfo = MutableStateFlow<PlayerInfoResult?>(null)
+    val playerCheckError = MutableStateFlow<String?>(null)
     val isVerifyingUid = MutableStateFlow(false)
     val checkoutPaymentMethod = MutableStateFlow("WALLET") // "WALLET", "BKASH", "NAGAD"
     val directPaymentSenderPhone = MutableStateFlow("")
@@ -176,29 +191,104 @@ class TopUpViewModel(application: Application) : AndroidViewModel(application) {
     val latestCompletedOrder = MutableStateFlow<OrderEntity?>(null)
     val showReceiptDialog = MutableStateFlow(false)
 
+    // --- Admin API Test State ---
+    val apiTestResult = MutableStateFlow<PlayerInfoResult?>(null)
+    val isTestingApi = MutableStateFlow(false)
+
     fun startCheckout(product: ProductEntity) {
         selectedProduct.value = product
-        if (inputUid.value.isNotBlank() && detectedPlayerName.value.isBlank()) {
-            validateUid()
+        if (inputUid.value.isNotBlank() && verifiedPlayerInfo.value == null) {
+            validatePlayerUid()
         }
         _currentRoute.value = ScreenRoute.CHECKOUT
     }
 
-    fun validateUid() {
+    fun validatePlayerUid() {
         val uid = inputUid.value.trim()
         if (uid.length < 7) {
+            playerCheckError.value = "Please enter an 8-10 digit Free Fire UID"
             detectedPlayerName.value = ""
+            verifiedPlayerInfo.value = null
             return
         }
         viewModelScope.launch {
             isVerifyingUid.value = true
-            val res = repository.validateFreeFireUid(uid, inputServer.value)
-            res.onSuccess { name ->
-                detectedPlayerName.value = name
-            }.onFailure {
+            playerCheckError.value = null
+            val regionCode = inputServer.value
+            val res = repository.validateFreeFireUid(uid, regionCode)
+            res.onSuccess { info ->
+                verifiedPlayerInfo.value = info
+                detectedPlayerName.value = info.playerName
+                playerCheckError.value = null
+                showToast("Player Found ✓ : ${info.playerName}")
+            }.onFailure { err ->
+                verifiedPlayerInfo.value = null
                 detectedPlayerName.value = ""
+                playerCheckError.value = err.message ?: "Player not found. Please check your UID and server."
             }
             isVerifyingUid.value = false
+        }
+    }
+
+    fun testAdminApiConnection(testUid: String, testRegion: String) {
+        if (testUid.trim().isBlank()) {
+            showToast("Enter a test Player UID first", true)
+            return
+        }
+        viewModelScope.launch {
+            isTestingApi.value = true
+            apiTestResult.value = null
+            val res = repository.testPlayerApi(testUid.trim(), testRegion.trim())
+            apiTestResult.value = res
+            isTestingApi.value = false
+            if (res.success) {
+                showToast("API Test Success! Player: ${res.playerName}")
+            } else {
+                showToast("API Response: ${res.error ?: "Failed"}", true)
+            }
+        }
+    }
+
+    fun saveFreeFireConfig(config: FreeFireApiConfigEntity) {
+        viewModelScope.launch {
+            val res = repository.saveFreeFireConfig(config)
+            res.onSuccess {
+                showToast("Free Fire API settings updated successfully!")
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to save API config", true)
+            }
+        }
+    }
+
+    fun addRegion(displayName: String, providerCode: String) {
+        if (displayName.isBlank() || providerCode.isBlank()) {
+            showToast("Please enter region name and code", true)
+            return
+        }
+        viewModelScope.launch {
+            val reg = FreeFireRegionEntity(
+                id = providerCode.trim().lowercase(),
+                displayName = displayName.trim(),
+                providerCode = providerCode.trim().uppercase(),
+                isActive = true,
+                orderIndex = (allRegions.value.maxOfOrNull { it.orderIndex } ?: 0) + 1
+            )
+            repository.insertRegion(reg)
+            showToast("Region ${reg.displayName} added")
+        }
+    }
+
+    fun toggleRegionActive(regionId: String, isActive: Boolean) {
+        viewModelScope.launch {
+            repository.toggleRegionActive(regionId, isActive)
+            showToast("Region status updated")
+        }
+    }
+
+    fun deleteRegion(regionId: String) {
+        viewModelScope.launch {
+            repository.deleteRegion(regionId)
+            showToast("Region removed")
         }
     }
 
@@ -206,9 +296,17 @@ class TopUpViewModel(application: Application) : AndroidViewModel(application) {
         val product = selectedProduct.value ?: return
         val user = currentUser.value ?: return
         val uid = inputUid.value.trim()
-        if (product.deliveryType != "digital_code" && uid.length < 7) {
-            showToast("Please enter a valid Player UID (min 7 digits)", true)
-            return
+        val config = freeFireConfig.value ?: FreeFireApiConfigEntity()
+
+        if (product.deliveryType != "digital_code") {
+            if (uid.length < 7) {
+                showToast("Please enter a valid Player UID (min 7 digits)", true)
+                return
+            }
+            if (!config.skipUidValidation && verifiedPlayerInfo.value == null) {
+                showToast("Please verify player by clicking 'Check Player' first", true)
+                return
+            }
         }
 
         viewModelScope.launch {

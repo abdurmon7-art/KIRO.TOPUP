@@ -10,6 +10,8 @@ import com.example.data.model.AddMoneyRequestEntity
 import com.example.data.model.AdminSettingsEntity
 import com.example.data.model.AuditLogEntity
 import com.example.data.model.DigitalCodeEntity
+import com.example.data.model.FreeFireApiConfigEntity
+import com.example.data.model.FreeFireRegionEntity
 import com.example.data.model.NotificationEntity
 import com.example.data.model.OrderEntity
 import com.example.data.model.ProductEntity
@@ -189,4 +191,39 @@ interface TopUpDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAuditLog(log: AuditLogEntity)
+
+    // --- Free Fire API Config ---
+    @Query("SELECT * FROM free_fire_api_config WHERE id = 1 LIMIT 1")
+    fun getFreeFireConfigFlow(): Flow<FreeFireApiConfigEntity?>
+
+    @Query("SELECT * FROM free_fire_api_config WHERE id = 1 LIMIT 1")
+    suspend fun getFreeFireConfig(): FreeFireApiConfigEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveFreeFireConfig(config: FreeFireApiConfigEntity)
+
+    // --- Free Fire Regions ---
+    @Query("SELECT * FROM free_fire_regions ORDER BY orderIndex ASC")
+    fun getAllRegionsFlow(): Flow<List<FreeFireRegionEntity>>
+
+    @Query("SELECT * FROM free_fire_regions WHERE isActive = 1 ORDER BY orderIndex ASC")
+    fun getActiveRegionsFlow(): Flow<List<FreeFireRegionEntity>>
+
+    @Query("SELECT * FROM free_fire_regions WHERE id = :id LIMIT 1")
+    suspend fun getRegionById(id: String): FreeFireRegionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRegion(region: FreeFireRegionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRegions(regions: List<FreeFireRegionEntity>)
+
+    @Update
+    suspend fun updateRegion(region: FreeFireRegionEntity)
+
+    @Query("DELETE FROM free_fire_regions WHERE id = :id")
+    suspend fun deleteRegion(id: String)
+
+    @Query("UPDATE free_fire_regions SET isActive = :isActive WHERE id = :id")
+    suspend fun toggleRegionActive(id: String, isActive: Boolean)
 }

@@ -9,6 +9,8 @@ import com.example.data.model.AddMoneyRequestEntity
 import com.example.data.model.AdminSettingsEntity
 import com.example.data.model.AuditLogEntity
 import com.example.data.model.DigitalCodeEntity
+import com.example.data.model.FreeFireApiConfigEntity
+import com.example.data.model.FreeFireRegionEntity
 import com.example.data.model.NotificationEntity
 import com.example.data.model.OrderEntity
 import com.example.data.model.ProductEntity
@@ -30,9 +32,11 @@ import kotlinx.coroutines.launch
         SupportTicketEntity::class,
         NotificationEntity::class,
         AdminSettingsEntity::class,
-        AuditLogEntity::class
+        AuditLogEntity::class,
+        FreeFireApiConfigEntity::class,
+        FreeFireRegionEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -49,7 +53,8 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "kiro_topup.db"
-                ).addCallback(object : Callback() {
+                ).fallbackToDestructiveMigration()
+                .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
                         CoroutineScope(Dispatchers.IO).launch {
@@ -186,5 +191,33 @@ abstract class AppDatabase : RoomDatabase() {
             isRead = false
         )
         dao.insertNotification(notif)
+
+        // Seed Initial Free Fire API Config
+        dao.saveFreeFireConfig(
+            FreeFireApiConfigEntity(
+                id = 1,
+                providerName = "Free Fire Official Gateway",
+                baseUrl = "",
+                playerInfoEndpoint = "/api/v1/player/info",
+                topUpEndpoint = "/api/v1/topup/create",
+                apiKey = "",
+                apiSecret = "",
+                defaultRegionCode = "BD",
+                requestTimeoutMs = 15000L,
+                apiEnabled = true,
+                isMockMode = true,
+                skipUidValidation = false
+            )
+        )
+
+        // Seed Initial Free Fire Regions
+        val initialRegions = listOf(
+            FreeFireRegionEntity("bd", "Bangladesh", "BD", isActive = true, orderIndex = 0),
+            FreeFireRegionEntity("sg", "Singapore", "SG", isActive = true, orderIndex = 1),
+            FreeFireRegionEntity("ind", "India", "IND", isActive = true, orderIndex = 2),
+            FreeFireRegionEntity("id", "Indonesia", "ID", isActive = true, orderIndex = 3),
+            FreeFireRegionEntity("global", "Global", "GLOBAL", isActive = true, orderIndex = 4)
+        )
+        dao.insertRegions(initialRegions)
     }
 }

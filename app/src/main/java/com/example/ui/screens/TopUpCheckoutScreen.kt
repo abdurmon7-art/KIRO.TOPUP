@@ -17,16 +17,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Diamond
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -43,9 +49,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -53,16 +56,14 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.BkashPink
 import com.example.ui.theme.BrandBorderViolet
 import com.example.ui.theme.BrandBorderVioletGlow
 import com.example.ui.theme.BrandBorderVioletMedium
-import com.example.ui.theme.BrandCardAlt
 import com.example.ui.theme.BrandCardDark
-import com.example.ui.theme.BrandPurpleDark
-import com.example.ui.theme.BrandPurpleLight
 import com.example.ui.theme.BrandPurplePrimary
 import com.example.ui.theme.BrandSurfaceNavy
 import com.example.ui.theme.BrandVioletBackground
@@ -86,11 +87,16 @@ fun TopUpCheckoutScreen(
     val product by viewModel.selectedProduct.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     val adminSettings by viewModel.adminSettings.collectAsState()
+    val ffConfig by viewModel.freeFireConfig.collectAsState()
+    val activeRegions by viewModel.activeRegions.collectAsState()
 
     val inputUid by viewModel.inputUid.collectAsState()
     val inputServer by viewModel.inputServer.collectAsState()
     val detectedPlayerName by viewModel.detectedPlayerName.collectAsState()
+    val verifiedPlayerInfo by viewModel.verifiedPlayerInfo.collectAsState()
+    val playerCheckError by viewModel.playerCheckError.collectAsState()
     val isVerifyingUid by viewModel.isVerifyingUid.collectAsState()
+
     val paymentMethod by viewModel.checkoutPaymentMethod.collectAsState()
     val directSenderPhone by viewModel.directPaymentSenderPhone.collectAsState()
     val directTrxId by viewModel.directPaymentTrxId.collectAsState()
@@ -110,8 +116,25 @@ fun TopUpCheckoutScreen(
     }
 
     val currentProduct = product!!
+    val isDigitalCode = currentProduct.deliveryType == "digital_code"
+    val skipUidValidation = ffConfig?.skipUidValidation ?: false
+    val isPlayerValidated = isDigitalCode || skipUidValidation || (verifiedPlayerInfo != null && verifiedPlayerInfo!!.success)
+
     val userBalance = currentUser?.walletBalance ?: 0.0
     val isWalletSufficient = userBalance >= currentProduct.price
+
+    // Regions list with fallback
+    val availableRegions = if (activeRegions.isNotEmpty()) {
+        activeRegions
+    } else {
+        listOf(
+            com.example.data.model.FreeFireRegionEntity("bd", "Bangladesh", "BD", true, 0),
+            com.example.data.model.FreeFireRegionEntity("sg", "Singapore", "SG", true, 1),
+            com.example.data.model.FreeFireRegionEntity("ind", "India", "IND", true, 2),
+            com.example.data.model.FreeFireRegionEntity("id", "Indonesia", "ID", true, 3),
+            com.example.data.model.FreeFireRegionEntity("global", "Global", "GLOBAL", true, 4)
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -150,7 +173,7 @@ fun TopUpCheckoutScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // STEP 1: Selected Product Card
-            StepHeader(stepNumber = "1", title = "Select Recharge")
+            StepHeader(stepNumber = "1", title = "Select Recharge Package")
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = BrandCardDark),
@@ -202,14 +225,17 @@ fun TopUpCheckoutScreen(
                 }
             }
 
-            // STEP 2: Player Information (UID & Server)
-            if (currentProduct.deliveryType != "digital_code") {
-                StepHeader(stepNumber = "2", title = "Player Information")
+            // STEP 2: Player Information (UID & Server) + Check Player
+            if (!isDigitalCode) {
+                StepHeader(stepNumber = "2", title = "Player Information & Verification")
                 Card(
                     shape = RoundedCornerShape(14.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF131C2E)),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF243048)),
-                    modifier = Modifier.fillMaxWidth()
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (isPlayerValidated && verifiedPlayerInfo != null) StatusSuccessGreen else Color(0xFF243048)
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("player_info_card")
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
@@ -223,15 +249,21 @@ fun TopUpCheckoutScreen(
                             value = inputUid,
                             onValueChange = {
                                 viewModel.inputUid.value = it
-                                if (it.length >= 7) viewModel.validateUid()
+                                // Reset verified state if user edits UID
+                                if (viewModel.verifiedPlayerInfo.value?.uid != it.trim()) {
+                                    viewModel.verifiedPlayerInfo.value = null
+                                    viewModel.playerCheckError.value = null
+                                    viewModel.detectedPlayerName.value = ""
+                                }
                             },
                             placeholder = { Text("Enter 8-10 digit Player UID (e.g. 192837465)", color = TextGrayMuted, fontSize = 12.sp) },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             shape = RoundedCornerShape(10.dp),
                             trailingIcon = {
                                 if (isVerifyingUid) {
                                     CircularProgressIndicator(modifier = Modifier.size(18.dp), color = DiamondCyan, strokeWidth = 2.dp)
-                                } else if (detectedPlayerName.isNotBlank()) {
+                                } else if (verifiedPlayerInfo != null && verifiedPlayerInfo!!.success) {
                                     Icon(imageVector = Icons.Filled.CheckCircle, contentDescription = "Valid", tint = StatusSuccessGreen)
                                 }
                             },
@@ -246,30 +278,6 @@ fun TopUpCheckoutScreen(
                             modifier = Modifier.fillMaxWidth().testTag("checkout_uid_input")
                         )
 
-                        if (detectedPlayerName.isNotBlank()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(StatusSuccessGreen.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Person,
-                                    contentDescription = null,
-                                    tint = StatusSuccessGreen,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Verified Player: $detectedPlayerName",
-                                    color = StatusSuccessGreen,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-
                         // Server / Region Selector
                         Text(
                             text = "Server / Region",
@@ -278,28 +286,185 @@ fun TopUpCheckoutScreen(
                             fontSize = 13.sp
                         )
 
-                        val servers = listOf("Bangladesh (BD)", "Singapore", "Global")
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            servers.forEach { srv ->
-                                val isSel = inputServer == srv
+                            availableRegions.take(4).forEach { reg ->
+                                val isSel = inputServer == reg.providerCode || inputServer == reg.displayName
                                 Surface(
                                     color = if (isSel) BrandPurplePrimary else Color(0xFF0F172A),
                                     shape = RoundedCornerShape(8.dp),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, if (isSel) DiamondCyan else Color(0xFF2E3D59)),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .clickable { viewModel.inputServer.value = srv }
+                                        .clickable {
+                                            viewModel.inputServer.value = reg.providerCode
+                                            viewModel.inputServerName.value = "${reg.displayName} (${reg.providerCode})"
+                                            // Reset verified state if user changes server
+                                            if (viewModel.verifiedPlayerInfo.value?.region != reg.providerCode) {
+                                                viewModel.verifiedPlayerInfo.value = null
+                                                viewModel.playerCheckError.value = null
+                                            }
+                                        }
                                 ) {
                                     Text(
-                                        text = srv,
+                                        text = "${reg.displayName}\n(${reg.providerCode})",
                                         color = if (isSel) Color.White else TextGrayMuted,
                                         fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.padding(vertical = 8.dp),
-                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                        lineHeight = 13.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        // "Check Player" Action Button
+                        Button(
+                            onClick = { viewModel.validatePlayerUid() },
+                            enabled = !isVerifyingUid && inputUid.trim().length >= 7,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isPlayerValidated && verifiedPlayerInfo != null) Color(0xFF065F46) else Color(0xFF0284C7),
+                                disabledContainerColor = Color(0xFF1E293B)
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .testTag("check_player_btn")
+                        ) {
+                            if (isVerifyingUid) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Checking Player Information...", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            } else {
+                                Icon(
+                                    imageVector = if (isPlayerValidated && verifiedPlayerInfo != null) Icons.Filled.Check else Icons.Filled.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isPlayerValidated && verifiedPlayerInfo != null) "Re-Check Player" else "Check Player",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+
+                        // API Response: Player Found ✓
+                        if (verifiedPlayerInfo != null && verifiedPlayerInfo!!.success) {
+                            val player = verifiedPlayerInfo!!
+                            Surface(
+                                color = Color(0xFF064E3B).copy(alpha = 0.4f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, StatusSuccessGreen),
+                                modifier = Modifier.fillMaxWidth().testTag("player_verified_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Filled.VerifiedUser,
+                                                contentDescription = null,
+                                                tint = StatusSuccessGreen,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = "Player Found ✓",
+                                                color = StatusSuccessGreen,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 14.sp
+                                            )
+                                        }
+
+                                        if (player.isMock) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .background(GoldCoin.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text("Simulation Mode", color = GoldCoin, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+
+                                    Divider(color = StatusSuccessGreen.copy(alpha = 0.3f))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column {
+                                            Text("Player UID:", color = TextGrayMuted, fontSize = 11.sp)
+                                            Text(player.uid, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text("Server:", color = TextGrayMuted, fontSize = 11.sp)
+                                            Text("${player.region} / Bangladesh", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        }
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text("Player Name:", color = TextGrayMuted, fontSize = 11.sp)
+                                            Text(
+                                                text = player.playerName,
+                                                color = DiamondCyan,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 15.sp
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .background(StatusSuccessGreen, RoundedCornerShape(6.dp))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("Confirmed Player", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // API Response: Player Not Found Error
+                        if (playerCheckError != null) {
+                            Surface(
+                                color = StatusErrorRed.copy(alpha = 0.15f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, StatusErrorRed.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth().testTag("player_error_card")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = StatusErrorRed,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = playerCheckError ?: "Player not found. Please check your UID and server.",
+                                        color = StatusErrorRed,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp
                                     )
                                 }
                             }
@@ -309,22 +474,50 @@ fun TopUpCheckoutScreen(
             }
 
             // STEP 3: Payment Method
-            StepHeader(stepNumber = if (currentProduct.deliveryType != "digital_code") "3" else "2", title = "Select Payment")
+            StepHeader(stepNumber = if (!isDigitalCode) "3" else "2", title = "Select Payment")
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!isPlayerValidated) {
+                // Notice to verify player first
+                Surface(
+                    color = Color(0xFF1E293B),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(imageVector = Icons.Filled.Info, contentDescription = null, tint = GoldCoin, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Please enter your UID and click 'Check Player' above to unlock payment.",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.then(if (!isPlayerValidated) Modifier.background(Color.Transparent) else Modifier)
+            ) {
                 // Option A: Wallet Balance
                 PaymentMethodOptionCard(
                     title = "Wallet Balance (Recommended)",
                     subtitle = "Current: ৳${String.format(Locale.US, "%.0f", userBalance)}",
                     isSelected = paymentMethod == "WALLET",
-                    onClick = { viewModel.checkoutPaymentMethod.value = "WALLET" },
+                    onClick = { if (isPlayerValidated) viewModel.checkoutPaymentMethod.value = "WALLET" },
                     iconColor = GoldCoin,
                     badgeText = if (isWalletSufficient) "Instant Top-Up" else "Insufficient",
-                    badgeColor = if (isWalletSufficient) StatusSuccessGreen else StatusErrorRed
+                    badgeColor = if (isWalletSufficient) StatusSuccessGreen else StatusErrorRed,
+                    enabled = isPlayerValidated
                 )
 
                 // If Wallet is selected but insufficient
-                if (paymentMethod == "WALLET" && !isWalletSufficient) {
+                if (paymentMethod == "WALLET" && !isWalletSufficient && isPlayerValidated) {
                     Card(
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = StatusErrorRed.copy(alpha = 0.1f)),
@@ -365,8 +558,9 @@ fun TopUpCheckoutScreen(
                     title = "bKash (Send Money)",
                     subtitle = "Manual verification",
                     isSelected = paymentMethod == "BKASH",
-                    onClick = { viewModel.checkoutPaymentMethod.value = "BKASH" },
-                    iconColor = BkashPink
+                    onClick = { if (isPlayerValidated) viewModel.checkoutPaymentMethod.value = "BKASH" },
+                    iconColor = BkashPink,
+                    enabled = isPlayerValidated
                 )
 
                 // Option C: Nagad Direct Send Money
@@ -374,13 +568,14 @@ fun TopUpCheckoutScreen(
                     title = "Nagad (Send Money)",
                     subtitle = "Manual verification",
                     isSelected = paymentMethod == "NAGAD",
-                    onClick = { viewModel.checkoutPaymentMethod.value = "NAGAD" },
-                    iconColor = NagadOrange
+                    onClick = { if (isPlayerValidated) viewModel.checkoutPaymentMethod.value = "NAGAD" },
+                    iconColor = NagadOrange,
+                    enabled = isPlayerValidated
                 )
             }
 
             // Direct Payment Instructions & Inputs if bKash or Nagad selected
-            if (paymentMethod == "BKASH" || paymentMethod == "NAGAD") {
+            if (isPlayerValidated && (paymentMethod == "BKASH" || paymentMethod == "NAGAD")) {
                 val merchantNum = if (paymentMethod == "BKASH") adminSettings?.bKashNumber ?: "01768527329" else adminSettings?.nagadNumber ?: "01768527329"
                 val gatewayColor = if (paymentMethod == "BKASH") BkashPink else NagadOrange
 
@@ -496,7 +691,7 @@ fun TopUpCheckoutScreen(
             // Order Confirmation Button
             Button(
                 onClick = { viewModel.submitTopUpOrder() },
-                enabled = !isSubmitting && (paymentMethod != "WALLET" || isWalletSufficient),
+                enabled = isPlayerValidated && !isSubmitting && (paymentMethod != "WALLET" || isWalletSufficient),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = BrandPurplePrimary,
                     disabledContainerColor = Color(0xFF334155)
@@ -514,7 +709,7 @@ fun TopUpCheckoutScreen(
                         Icon(imageVector = Icons.Filled.Security, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Confirm Top-Up (৳${String.format(Locale.US, "%.0f", currentProduct.price)})",
+                            text = if (isPlayerValidated) "Confirm Top-Up (৳${String.format(Locale.US, "%.0f", currentProduct.price)})" else "Check Player to Continue",
                             fontWeight = FontWeight.Black,
                             fontSize = 15.sp
                         )
@@ -561,7 +756,8 @@ private fun PaymentMethodOptionCard(
     onClick: () -> Unit,
     iconColor: Color,
     badgeText: String = "",
-    badgeColor: Color = StatusSuccessGreen
+    badgeColor: Color = StatusSuccessGreen,
+    enabled: Boolean = true
 ) {
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -574,7 +770,7 @@ private fun PaymentMethodOptionCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable(enabled = enabled) { onClick() }
     ) {
         Row(
             modifier = Modifier
@@ -586,29 +782,22 @@ private fun PaymentMethodOptionCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(18.dp)
-                        .border(
-                            2.dp,
-                            if (isSelected) BrandPurplePrimary else TextGrayMuted,
-                            CircleShape
-                        ),
+                        .size(38.dp)
+                        .background(iconColor.copy(alpha = 0.15f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (isSelected) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .background(BrandPurplePrimary, CircleShape)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.AccountBalanceWallet,
+                        contentDescription = null,
+                        tint = iconColor,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
-
                 Spacer(modifier = Modifier.width(12.dp))
-
                 Column {
                     Text(
                         text = title,
-                        color = Color.White,
+                        color = if (enabled) Color.White else TextGrayMuted,
                         fontWeight = FontWeight.Bold,
                         fontSize = 14.sp
                     )
@@ -623,9 +812,8 @@ private fun PaymentMethodOptionCard(
             if (badgeText.isNotBlank()) {
                 Box(
                     modifier = Modifier
-                        .background(badgeColor.copy(alpha = 0.2f), RoundedCornerShape(4.dp))
-                        .border(1.dp, badgeColor.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .background(badgeColor.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = badgeText,

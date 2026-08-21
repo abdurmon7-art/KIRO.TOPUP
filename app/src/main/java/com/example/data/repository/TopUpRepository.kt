@@ -1,10 +1,16 @@
 package com.example.data.repository
 
+import com.example.data.api.FreeFirePlayerService
+import com.example.data.api.FreeFireTopUpService
+import com.example.data.api.PlayerInfoResult
+import com.example.data.api.TopUpResult
 import com.example.data.local.TopUpDao
 import com.example.data.model.AddMoneyRequestEntity
 import com.example.data.model.AdminSettingsEntity
 import com.example.data.model.AuditLogEntity
 import com.example.data.model.DigitalCodeEntity
+import com.example.data.model.FreeFireApiConfigEntity
+import com.example.data.model.FreeFireRegionEntity
 import com.example.data.model.NotificationEntity
 import com.example.data.model.OrderEntity
 import com.example.data.model.ProductEntity
@@ -15,6 +21,9 @@ import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
 class TopUpRepository(private val dao: TopUpDao) {
+
+    val playerService = FreeFirePlayerService(dao)
+    val topUpService = FreeFireTopUpService(dao)
 
     // --- Flows ---
     fun getUserFlow(userId: String): Flow<UserEntity?> = dao.getUserByIdFlow(userId)
@@ -34,6 +43,9 @@ class TopUpRepository(private val dao: TopUpDao) {
     fun getNotificationsByUserFlow(userId: String): Flow<List<NotificationEntity>> = dao.getNotificationsByUserFlow(userId)
     fun getAdminSettingsFlow(): Flow<AdminSettingsEntity?> = dao.getAdminSettingsFlow()
     fun getAuditLogsFlow(): Flow<List<AuditLogEntity>> = dao.getAuditLogsFlow()
+    fun getFreeFireConfigFlow(): Flow<FreeFireApiConfigEntity?> = dao.getFreeFireConfigFlow()
+    fun getAllRegionsFlow(): Flow<List<FreeFireRegionEntity>> = dao.getAllRegionsFlow()
+    fun getActiveRegionsFlow(): Flow<List<FreeFireRegionEntity>> = dao.getActiveRegionsFlow()
 
     // --- Authentication & User Operations ---
     suspend fun getUserById(userId: String): UserEntity? = dao.getUserById(userId)
@@ -133,17 +145,53 @@ class TopUpRepository(private val dao: TopUpDao) {
         return Result.success(Unit)
     }
 
-    // --- UID Validation ---
-    suspend fun validateFreeFireUid(uid: String, region: String): Result<String> {
+    // --- Free Fire API Config & Regions ---
+    suspend fun getFreeFireConfig(): FreeFireApiConfigEntity {
+        return dao.getFreeFireConfig() ?: FreeFireApiConfigEntity().also { dao.saveFreeFireConfig(it) }
+    }
+
+    suspend fun saveFreeFireConfig(config: FreeFireApiConfigEntity): Result<Unit> {
+        dao.saveFreeFireConfig(config.copy(updatedAt = System.currentTimeMillis()))
+        dao.insertAuditLog(
+            AuditLogEntity(
+                id = UUID.randomUUID().toString(),
+                adminId = "admin_sopon_001",
+                adminName = "Sopon Admin",
+                action = "UPDATE_FREE_FIRE_API_CONFIG",
+                targetType = "API_CONFIG",
+                targetId = "1",
+                details = "Updated Free Fire API Provider: ${config.providerName}, Mock: ${config.isMockMode}, Enabled: ${config.apiEnabled}, SkipUID: ${config.skipUidValidation}"
+            )
+        )
+        return Result.success(Unit)
+    }
+
+    suspend fun insertRegion(region: FreeFireRegionEntity): Result<Unit> {
+        dao.insertRegion(region)
+        return Result.success(Unit)
+    }
+
+    suspend fun toggleRegionActive(id: String, isActive: Boolean): Result<Unit> {
+        dao.toggleRegionActive(id, isActive)
+        return Result.success(Unit)
+    }
+
+    suspend fun deleteRegion(id: String): Result<Unit> {
+        dao.deleteRegion(id)
+        return Result.success(Unit)
+    }
+
+    // --- Free Fire UID / Player Info Validation ---
+    suspend fun validateFreeFireUid(uid: String, region: String): Result<PlayerInfoResult> {
         val cleanUid = uid.trim()
-        if (cleanUid.length < 7 || !cleanUid.all { it.isDigit() }) {
-            return Result.failure(Exception("Please enter a valid 7-11 digit Free Fire Player UID"))
+        if (cleanUid.length < 7 || cleanUid.length > 12 || !cleanUid.all { it.isDigit() }) {
+            return Result.failure(Exception("Please enter a valid 7-12 digit Free Fire Player UID"))
         }
-        // Return realistic player nickname based on UID
-        val suffix = cleanUid.takeLast(4)
-        val names = listOf("Pro_Gamer", "Sniper_King", "Fire_Beast", "BD_Legend", "Shadow_Ninja", "Viper_BD")
-        val index = (cleanUid.hashCode() and 0x7FFFFFFF) % names.size
-        return Result.success("${names[index]}_$suffix")
+        return playerService.validatePlayer(cleanUid, region)
+    }
+
+    suspend fun testPlayerApi(uid: String, region: String): PlayerInfoResult {
+        return playerService.getPlayerInfo(uid, region)
     }
 
     // --- Order Checkout Flow ---
@@ -167,6 +215,24 @@ class TopUpRepository(private val dao: TopUpDao) {
         val user = dao.getUserById(userId) ?: return Result.failure(Exception("User not found"))
         if (user.isSuspended) {
             return Result.failure(Exception("Account is suspended. Please contact support."))
+        }
+
+        val apiConfig = getFreeFireConfig()
+
+        // Verify Player UID unless digital code product or skipUidValidation is enabled
+        var verifiedPlayerName = playerName
+        var isMockOrder = apiConfig.isMockMode
+
+        if (product.deliveryType != "digital_code" && !apiConfig.skipUidValidation) {
+            val playerValidation = playerService.validatePlayer(uid, server)
+            if (playerValidation.isFailure) {
+                return Result.failure(Exception(playerValidation.exceptionOrNull()?.message ?: "Player UID validation failed. Please check your UID and server."))
+            }
+            val validatedResult = playerValidation.getOrNull()
+            if (validatedResult != null) {
+                verifiedPlayerName = validatedResult.playerName
+                isMockOrder = validatedResult.isMock
+            }
         }
 
         val orderId = "ORD-" + (System.currentTimeMillis() % 10000000)
@@ -210,9 +276,24 @@ class TopUpRepository(private val dao: TopUpDao) {
                     transactionId = "WALLET-ORD-$orderId",
                     status = "Completed",
                     referenceId = orderId,
-                    description = "Purchase of ${product.name} for UID: $uid"
+                    description = "Purchase of ${product.name} for UID: $uid ($verifiedPlayerName)"
                 )
             )
+
+            // Execute Top-Up through Provider API if direct diamond delivery
+            var providerOrderId = ""
+            var providerStatus = if (product.deliveryType == "digital_code") "Completed" else "Processing"
+            var finalOrderStatus = if (product.deliveryType == "digital_code") "Completed" else "Processing"
+
+            if (product.deliveryType != "digital_code") {
+                val topUpResult = topUpService.createTopUp(uid, server, productId, orderId, orderPrice)
+                providerOrderId = topUpResult.providerOrderId
+                providerStatus = topUpResult.status
+                isMockOrder = topUpResult.isMock
+                if (topUpResult.status == "Completed") {
+                    finalOrderStatus = "Completed"
+                }
+            }
 
             // Create Order
             val order = OrderEntity(
@@ -223,13 +304,16 @@ class TopUpRepository(private val dao: TopUpDao) {
                 productName = product.name,
                 uid = uid,
                 server = server,
-                playerName = playerName,
+                playerName = verifiedPlayerName,
                 amount = orderPrice,
                 paymentMethod = "WALLET",
                 transactionId = "WALLET-$orderId",
                 customerPhone = customerPhone,
-                status = if (product.deliveryType == "digital_code") "Completed" else "Processing",
+                status = finalOrderStatus,
                 digitalCode = assignedCode,
+                providerOrderId = providerOrderId,
+                providerStatus = providerStatus,
+                isMockOrder = isMockOrder,
                 createdAt = System.currentTimeMillis(),
                 updatedAt = System.currentTimeMillis()
             )
@@ -241,7 +325,7 @@ class TopUpRepository(private val dao: TopUpDao) {
                     id = UUID.randomUUID().toString(),
                     userId = userId,
                     title = "Top-Up Order Successful!",
-                    message = "Your order #$orderId for ${product.name} (UID: $uid) has been paid via Wallet (৳$orderPrice).",
+                    message = "Your order #$orderId for ${product.name} (Player: $verifiedPlayerName, UID: $uid) has been processed via Wallet (৳$orderPrice).",
                     type = "order",
                     linkRoute = "orders"
                 )
@@ -271,12 +355,13 @@ class TopUpRepository(private val dao: TopUpDao) {
                 productName = product.name,
                 uid = uid,
                 server = server,
-                playerName = playerName,
+                playerName = verifiedPlayerName,
                 amount = orderPrice,
                 paymentMethod = paymentMethod,
                 transactionId = cleanTrxId,
                 customerPhone = customerPhone,
                 status = "Pending",
+                isMockOrder = isMockOrder,
                 createdAt = System.currentTimeMillis(),
                 updatedAt = System.currentTimeMillis()
             )
@@ -287,7 +372,7 @@ class TopUpRepository(private val dao: TopUpDao) {
                     id = UUID.randomUUID().toString(),
                     userId = userId,
                     title = "Order Submitted (Pending Verification)",
-                    message = "Your order #$orderId is pending payment verification for TrxID: $cleanTrxId.",
+                    message = "Your order #$orderId for ${product.name} (Player: $verifiedPlayerName) is pending payment verification for TrxID: $cleanTrxId.",
                     type = "order",
                     linkRoute = "orders"
                 )

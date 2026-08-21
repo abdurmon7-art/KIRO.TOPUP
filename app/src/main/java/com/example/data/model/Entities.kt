@@ -53,6 +53,9 @@ data class OrderEntity(
     val adminNote: String = "",
     val isRefunded: Boolean = false,
     val digitalCode: String = "",
+    val providerOrderId: String = "",
+    val providerStatus: String = "",
+    val isMockOrder: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -169,3 +172,30 @@ data class AuditLogEntity(
     val details: String,
     val timestamp: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "free_fire_api_config")
+data class FreeFireApiConfigEntity(
+    @PrimaryKey val id: Int = 1,
+    val providerName: String = "Free Fire Global API",
+    val baseUrl: String = "",
+    val playerInfoEndpoint: String = "/api/v1/player/info",
+    val topUpEndpoint: String = "/api/v1/topup/create",
+    val apiKey: String = "",
+    val apiSecret: String = "",
+    val defaultRegionCode: String = "BD",
+    val requestTimeoutMs: Long = 15000L,
+    val apiEnabled: Boolean = true,
+    val isMockMode: Boolean = true,
+    val skipUidValidation: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "free_fire_regions")
+data class FreeFireRegionEntity(
+    @PrimaryKey val id: String,
+    val displayName: String,
+    val providerCode: String,
+    val isActive: Boolean = true,
+    val orderIndex: Int = 0
+)
+

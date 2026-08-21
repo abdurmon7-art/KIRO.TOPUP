@@ -552,13 +552,16 @@ fun OrderReceiptDialog(
                     ReceiptRow(label = "Player UID", value = order.uid, canCopy = true)
                 }
                 if (order.playerName.isNotBlank()) {
-                    ReceiptRow(label = "Player Name", value = order.playerName)
+                    ReceiptRow(label = "Player Name", value = order.playerName, valueColor = DiamondCyan, isBold = true)
                 }
                 ReceiptRow(label = "Region", value = order.server)
                 ReceiptRow(label = "Amount", value = "৳${order.amount}", isBold = true, valueColor = GoldCoin)
                 ReceiptRow(label = "Payment Method", value = order.paymentMethod)
                 if (order.transactionId.isNotBlank()) {
                     ReceiptRow(label = "Transaction ID", value = order.transactionId, canCopy = true)
+                }
+                if (order.providerOrderId.isNotBlank()) {
+                    ReceiptRow(label = "Provider Ref ID", value = order.providerOrderId, canCopy = true)
                 }
                 if (order.digitalCode.isNotBlank()) {
                     ReceiptRow(label = "Digital Code", value = order.digitalCode, canCopy = true, valueColor = DiamondCyan)
