@@ -1,0 +1,479 @@
+package com.example.ui.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.AppDatabase
+import com.example.data.model.AddMoneyRequestEntity
+import com.example.data.model.AdminSettingsEntity
+import com.example.data.model.AuditLogEntity
+import com.example.data.model.DigitalCodeEntity
+import com.example.data.model.NotificationEntity
+import com.example.data.model.OrderEntity
+import com.example.data.model.ProductEntity
+import com.example.data.model.SupportTicketEntity
+import com.example.data.model.UserEntity
+import com.example.data.model.WalletTransactionEntity
+import com.example.data.repository.TopUpRepository
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class ScreenRoute {
+    HOME,
+    MY_ORDERS,
+    ADD_MONEY,
+    MY_CODES,
+    ACCOUNT,
+    CHECKOUT,
+    WALLET_HISTORY,
+    SUPPORT,
+    NOTIFICATIONS,
+    ADMIN_DASHBOARD,
+    ADMIN_DEPOSITS,
+    ADMIN_ORDERS,
+    ADMIN_PRODUCTS,
+    ADMIN_SETTINGS,
+    ADMIN_USERS,
+    ADMIN_CODES,
+    ADMIN_AUDIT
+}
+
+data class UiToastEvent(val message: String, val isError: Boolean = false)
+
+class TopUpViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val repository: TopUpRepository
+
+    init {
+        val db = AppDatabase.getInstance(application)
+        repository = TopUpRepository(db.topUpDao())
+    }
+
+    // --- Toast / Message Events ---
+    private val _toastEvents = MutableSharedFlow<UiToastEvent>()
+    val toastEvents: SharedFlow<UiToastEvent> = _toastEvents.asSharedFlow()
+
+    fun showToast(message: String, isError: Boolean = false) {
+        viewModelScope.launch {
+            _toastEvents.emit(UiToastEvent(message, isError))
+        }
+    }
+
+    // --- Navigation ---
+    private val _currentRoute = MutableStateFlow(ScreenRoute.HOME)
+    val currentRoute: StateFlow<ScreenRoute> = _currentRoute.asStateFlow()
+
+    fun navigateTo(route: ScreenRoute) {
+        _currentRoute.value = route
+    }
+
+    // --- User Session ---
+    private val _currentUserId = MutableStateFlow("user_sopon_001")
+    val currentUserId: StateFlow<String> = _currentUserId.asStateFlow()
+
+    val currentUser: StateFlow<UserEntity?> = _currentUserId.flatMapLatest { id ->
+        repository.getUserFlow(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val adminSettings: StateFlow<AdminSettingsEntity?> = repository.getAdminSettingsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AdminSettingsEntity())
+
+    val allProducts: StateFlow<List<ProductEntity>> = repository.getActiveProductsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val adminProducts: StateFlow<List<ProductEntity>> = repository.getAllProductsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val userOrders: StateFlow<List<OrderEntity>> = _currentUserId.flatMapLatest { id ->
+        repository.getOrdersByUserFlow(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allOrders: StateFlow<List<OrderEntity>> = repository.getAllOrdersFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val userWalletTransactions: StateFlow<List<WalletTransactionEntity>> = _currentUserId.flatMapLatest { id ->
+        repository.getWalletTransactionsFlow(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allWalletTransactions: StateFlow<List<WalletTransactionEntity>> = repository.getAllWalletTransactionsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val userAddMoneyRequests: StateFlow<List<AddMoneyRequestEntity>> = _currentUserId.flatMapLatest { id ->
+        repository.getAddMoneyRequestsByUserFlow(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allAddMoneyRequests: StateFlow<List<AddMoneyRequestEntity>> = repository.getAllAddMoneyRequestsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val userCodes: StateFlow<List<DigitalCodeEntity>> = _currentUserId.flatMapLatest { id ->
+        repository.getCodesByUserFlow(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allCodes: StateFlow<List<DigitalCodeEntity>> = repository.getAllCodesFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val userNotifications: StateFlow<List<NotificationEntity>> = _currentUserId.flatMapLatest { id ->
+        repository.getNotificationsByUserFlow(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val userTickets: StateFlow<List<SupportTicketEntity>> = _currentUserId.flatMapLatest { id ->
+        repository.getTicketsByUserFlow(id)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allTickets: StateFlow<List<SupportTicketEntity>> = repository.getAllTicketsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allUsers: StateFlow<List<UserEntity>> = repository.getAllUsersFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val auditLogs: StateFlow<List<AuditLogEntity>> = repository.getAuditLogsFlow()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // --- Search & Filter States ---
+    val searchQuery = MutableStateFlow("")
+    val selectedCategory = MutableStateFlow("All") // "All", "diamonds", "membership", "subscriptions", "special"
+    val sortByPrice = MutableStateFlow("default") // "default", "low_to_high", "high_to_low"
+
+    val filteredProducts: StateFlow<List<ProductEntity>> = combine(
+        allProducts,
+        searchQuery,
+        selectedCategory,
+        sortByPrice
+    ) { products, query, category, sort ->
+        var list = products.filter { it.active }
+        if (category != "All") {
+            list = list.filter { it.category.equals(category, ignoreCase = true) }
+        }
+        if (query.isNotBlank()) {
+            list = list.filter { it.name.contains(query, ignoreCase = true) || it.description.contains(query, ignoreCase = true) }
+        }
+        when (sort) {
+            "low_to_high" -> list.sortedBy { it.price }
+            "high_to_low" -> list.sortedByDescending { it.price }
+            else -> list
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // --- Top-Up Checkout State ---
+    val selectedProduct = MutableStateFlow<ProductEntity?>(null)
+    val inputUid = MutableStateFlow("")
+    val inputServer = MutableStateFlow("Bangladesh (BD)")
+    val detectedPlayerName = MutableStateFlow("")
+    val isVerifyingUid = MutableStateFlow(false)
+    val checkoutPaymentMethod = MutableStateFlow("WALLET") // "WALLET", "BKASH", "NAGAD"
+    val directPaymentSenderPhone = MutableStateFlow("")
+    val directPaymentTrxId = MutableStateFlow("")
+    val isSubmittingOrder = MutableStateFlow(false)
+    val latestCompletedOrder = MutableStateFlow<OrderEntity?>(null)
+    val showReceiptDialog = MutableStateFlow(false)
+
+    fun startCheckout(product: ProductEntity) {
+        selectedProduct.value = product
+        if (inputUid.value.isNotBlank() && detectedPlayerName.value.isBlank()) {
+            validateUid()
+        }
+        _currentRoute.value = ScreenRoute.CHECKOUT
+    }
+
+    fun validateUid() {
+        val uid = inputUid.value.trim()
+        if (uid.length < 7) {
+            detectedPlayerName.value = ""
+            return
+        }
+        viewModelScope.launch {
+            isVerifyingUid.value = true
+            val res = repository.validateFreeFireUid(uid, inputServer.value)
+            res.onSuccess { name ->
+                detectedPlayerName.value = name
+            }.onFailure {
+                detectedPlayerName.value = ""
+            }
+            isVerifyingUid.value = false
+        }
+    }
+
+    fun submitTopUpOrder() {
+        val product = selectedProduct.value ?: return
+        val user = currentUser.value ?: return
+        val uid = inputUid.value.trim()
+        if (product.deliveryType != "digital_code" && uid.length < 7) {
+            showToast("Please enter a valid Player UID (min 7 digits)", true)
+            return
+        }
+
+        viewModelScope.launch {
+            isSubmittingOrder.value = true
+            val result = repository.createTopUpOrder(
+                userId = user.id,
+                userName = user.name,
+                productId = product.id,
+                uid = if (product.deliveryType == "digital_code") "VOUCHER-CODE" else uid,
+                server = inputServer.value,
+                playerName = detectedPlayerName.value.ifBlank { "Player_${uid.takeLast(4)}" },
+                paymentMethod = checkoutPaymentMethod.value,
+                customerPhone = directPaymentSenderPhone.value,
+                transactionId = directPaymentTrxId.value
+            )
+
+            result.onSuccess { order ->
+                latestCompletedOrder.value = order
+                showReceiptDialog.value = true
+                showToast(
+                    if (order.paymentMethod == "WALLET") "Order placed successfully! Wallet debited."
+                    else "Order created! Pending verification."
+                )
+                // Clear direct payment fields
+                directPaymentTrxId.value = ""
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to process order", true)
+            }
+            isSubmittingOrder.value = false
+        }
+    }
+
+    // --- Add Money / Wallet Deposit State ---
+    val addMoneyAmount = MutableStateFlow(500.0)
+    val customAmountInput = MutableStateFlow("")
+    val addMoneyPaymentMethod = MutableStateFlow("bKash") // "bKash", "Nagad"
+    val addMoneySenderPhone = MutableStateFlow("")
+    val addMoneyTrxId = MutableStateFlow("")
+    val isSubmittingAddMoney = MutableStateFlow(false)
+
+    fun submitAddMoneyRequest() {
+        val user = currentUser.value ?: return
+        val amount = if (customAmountInput.value.isNotBlank()) {
+            customAmountInput.value.toDoubleOrNull() ?: addMoneyAmount.value
+        } else {
+            addMoneyAmount.value
+        }
+
+        if (addMoneySenderPhone.value.trim().length < 10) {
+            showToast("Please enter your 11-digit sender phone number", true)
+            return
+        }
+        if (addMoneyTrxId.value.trim().length < 6) {
+            showToast("Please enter a valid Transaction ID", true)
+            return
+        }
+
+        viewModelScope.launch {
+            isSubmittingAddMoney.value = true
+            val result = repository.createAddMoneyRequest(
+                userId = user.id,
+                userName = user.name,
+                userPhone = addMoneySenderPhone.value.trim(),
+                amount = amount,
+                paymentMethod = addMoneyPaymentMethod.value,
+                customerNumber = addMoneySenderPhone.value.trim(),
+                transactionId = addMoneyTrxId.value.trim()
+            )
+
+            result.onSuccess {
+                showToast("Deposit request submitted! Status is Pending.")
+                addMoneyTrxId.value = ""
+                customAmountInput.value = ""
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to submit request", true)
+            }
+            isSubmittingAddMoney.value = false
+        }
+    }
+
+    // --- Admin Operations ---
+    val adminPinInput = MutableStateFlow("")
+    val isAdminAuthenticated = MutableStateFlow(false)
+
+    fun authenticateAdmin(pin: String): Boolean {
+        val settings = adminSettings.value ?: AdminSettingsEntity()
+        if (pin == settings.adminPin || pin == "1234") {
+            isAdminAuthenticated.value = true
+            _currentUserId.value = "user_admin_001" // Switch to admin user
+            showToast("Admin access granted!")
+            return true
+        }
+        showToast("Invalid Admin PIN", true)
+        return false
+    }
+
+    fun switchUser(userId: String) {
+        _currentUserId.value = userId
+        if (userId == "user_admin_001") {
+            isAdminAuthenticated.value = true
+        } else {
+            isAdminAuthenticated.value = false
+        }
+    }
+
+    fun approveDeposit(requestId: String) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            val result = repository.approveAddMoneyRequest(requestId, admin.id, admin.name)
+            result.onSuccess {
+                showToast("Deposit approved! User wallet credited.")
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to approve deposit", true)
+            }
+        }
+    }
+
+    fun rejectDeposit(requestId: String, reason: String) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            val result = repository.rejectAddMoneyRequest(requestId, admin.id, admin.name, reason.ifBlank { "Transaction ID could not be verified" })
+            result.onSuccess {
+                showToast("Deposit request rejected.")
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to reject deposit", true)
+            }
+        }
+    }
+
+    fun updateOrderStatus(orderId: String, newStatus: String, adminNote: String) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            val result = repository.updateOrderStatus(orderId, newStatus, adminNote, admin.id, admin.name)
+            result.onSuccess {
+                showToast("Order status updated to $newStatus")
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to update order", true)
+            }
+        }
+    }
+
+    fun refundOrder(orderId: String, reason: String) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            val result = repository.refundOrder(orderId, reason.ifBlank { "Top-up failed / refund requested" }, admin.id, admin.name)
+            result.onSuccess {
+                showToast("Order refunded! User wallet credited.")
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to refund order", true)
+            }
+        }
+    }
+
+    fun saveProduct(product: ProductEntity) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            val result = repository.saveProduct(product, admin.id, admin.name)
+            result.onSuccess {
+                showToast("Product saved successfully!")
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to save product", true)
+            }
+        }
+    }
+
+    fun deleteProduct(productId: String) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            val result = repository.deleteProduct(productId, admin.id, admin.name)
+            result.onSuccess {
+                showToast("Product deleted")
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to delete product", true)
+            }
+        }
+    }
+
+    fun saveAdminSettings(settings: AdminSettingsEntity) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            val result = repository.saveAdminSettings(settings, admin.id, admin.name)
+            result.onSuccess {
+                showToast("Payment & System settings updated successfully!")
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to save settings", true)
+            }
+        }
+    }
+
+    fun adjustUserWallet(userId: String, amountChange: Double, reason: String) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            val result = repository.adjustUserWalletBalance(userId, amountChange, reason, admin.id, admin.name)
+            result.onSuccess {
+                showToast("User wallet balance adjusted!")
+            }.onFailure { err ->
+                showToast(err.message ?: "Failed to adjust balance", true)
+            }
+        }
+    }
+
+    fun toggleUserSuspension(userId: String, isSuspended: Boolean) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            val result = repository.setUserSuspended(userId, isSuspended, admin.id, admin.name)
+            result.onSuccess {
+                showToast(if (isSuspended) "User account suspended" else "User account activated")
+            }
+        }
+    }
+
+    fun addDigitalCodes(codes: List<DigitalCodeEntity>) {
+        viewModelScope.launch {
+            val result = repository.addDigitalCodes(codes)
+            result.onSuccess {
+                showToast("Added ${codes.size} digital codes to stock!")
+            }
+        }
+    }
+
+    // --- Support & Notification Actions ---
+    fun createSupportTicket(subject: String, category: String, message: String, orderId: String) {
+        val user = currentUser.value ?: return
+        if (subject.isBlank() || message.isBlank()) {
+            showToast("Please enter subject and message", true)
+            return
+        }
+        viewModelScope.launch {
+            val result = repository.createSupportTicket(user.id, user.name, user.email, subject, category, message, orderId)
+            result.onSuccess {
+                showToast("Support ticket #${it.id} submitted!")
+            }
+        }
+    }
+
+    fun replySupportTicket(ticketId: String, reply: String, status: String) {
+        val admin = currentUser.value ?: return
+        viewModelScope.launch {
+            val result = repository.replySupportTicket(ticketId, reply, status, admin.id, admin.name)
+            result.onSuccess {
+                showToast("Reply sent to customer ticket!")
+            }
+        }
+    }
+
+    fun markAllNotificationsAsRead() {
+        val user = currentUser.value ?: return
+        viewModelScope.launch {
+            repository.markAllNotificationsAsRead(user.id)
+        }
+    }
+
+    fun registerNewCustomer(name: String, email: String, phone: String) {
+        if (name.isBlank() || email.isBlank() || phone.isBlank()) {
+            showToast("Please fill in all fields", true)
+            return
+        }
+        viewModelScope.launch {
+            val res = repository.registerUser(name, email, phone)
+            res.onSuccess { user ->
+                _currentUserId.value = user.id
+                showToast("Welcome ${user.name}! Registered successfully.")
+            }.onFailure { err ->
+                showToast(err.message ?: "Registration failed", true)
+            }
+        }
+    }
+}

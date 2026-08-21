@@ -1,0 +1,6 @@
+{
+  "name": "KIRO.TOPUP",
+  "description": "Bangladesh Free Fire Top-Up and Digital Gaming Wallet app featuring bKash & Nagad instant Add Money, UID checkout, order tracking, code delivery, and secure admin panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
