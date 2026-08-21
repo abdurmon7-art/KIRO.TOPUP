@@ -196,16 +196,16 @@ abstract class AppDatabase : RoomDatabase() {
         dao.saveFreeFireConfig(
             FreeFireApiConfigEntity(
                 id = 1,
-                providerName = "Free Fire Official Gateway",
-                baseUrl = "",
-                playerInfoEndpoint = "/api/v1/player/info",
+                providerName = "FreeFireInfo API",
+                baseUrl = "https://freefireinfo-zy9l.onrender.com",
+                playerInfoEndpoint = "/api/v1/player-profile",
                 topUpEndpoint = "/api/v1/topup/create",
                 apiKey = "",
                 apiSecret = "",
                 defaultRegionCode = "BD",
-                requestTimeoutMs = 15000L,
+                requestTimeoutMs = 18000L,
                 apiEnabled = true,
-                isMockMode = true,
+                isMockMode = false,
                 skipUidValidation = false
             )
         )

@@ -60,16 +60,40 @@ class MockFreeFireApiAdapter : FreeFireApiProviderAdapter {
             )
         }
 
+        val hash = abs(cleanUid.hashCode())
         val suffix = cleanUid.takeLast(4)
-        val index = abs(cleanUid.hashCode()) % bdSampleNicks.size
+        val index = hash % bdSampleNicks.size
         val generatedName = "${bdSampleNicks[index]}_$suffix"
+
+        val level = 55 + (hash % 25) // 55..79
+        val likes = 1200L + (hash % 8500)
+        val brRanks = listOf("Heroic (3,420 Pts)", "Grandmaster (4,680 Pts)", "Master (3,890 Pts)", "Diamond IV (2,980 Pts)")
+        val csRanks = listOf("Master 18★", "Grandmaster (65 Stars)", "Heroic 8★", "Master 25★")
+        val signatures = listOf(
+            "Rush player! 🎮 BD E-Sports Champion",
+            "Headshot King 🔥 Always Booyah",
+            "Gaming with friends | Free Fire BD Squad",
+            "No Mercy in Ranked 🔥 1v4 Specialist"
+        )
+        val guilds = listOf("TEAM_BD_LEGENDS", "VIPER_SQUAD_BD", "FIRE_STORM_PRO", "DHAKA_DOMINATORS")
 
         return PlayerInfoResult(
             success = true,
             uid = cleanUid,
             playerName = generatedName,
-            region = regionCode,
-            provider = config.providerName + " (Mock)",
+            level = level,
+            region = regionCode.ifBlank { "BD" },
+            likes = likes,
+            brRank = brRanks[hash % brRanks.size],
+            brPoints = 3200 + (hash % 1800),
+            csRank = csRanks[hash % csRanks.size],
+            csPoints = 15 + (hash % 60),
+            signature = signatures[hash % signatures.size],
+            guildName = guilds[hash % guilds.size],
+            guildLevel = 4,
+            createdTime = "2021-08-14",
+            lastLoginTime = "Just now",
+            provider = config.providerName.ifBlank { "FreeFireInfo API" } + " (Mock)",
             isMock = true,
             responseTimeMs = elapsed,
             rawStatus = "200 OK"

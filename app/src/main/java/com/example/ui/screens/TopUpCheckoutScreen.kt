@@ -437,6 +437,30 @@ fun TopUpCheckoutScreen(
                                             Text("Confirmed Player", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
+
+                                    // Display Extended Profile Stats (Level, Likes, BR Rank, CS Rank)
+                                    if (player.level > 0 || player.brRank.isNotBlank() || player.likes > 0) {
+                                        Divider(color = StatusSuccessGreen.copy(alpha = 0.2f))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("Level: Lv. ${player.level}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text("Likes: ${player.likes} ❤️", color = Color(0xFFF43F5E), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text("BR: ${player.brRank.ifBlank { "Unranked" }}", color = DiamondCyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        if (player.csRank.isNotBlank()) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text("CS Rank: ${player.csRank}", color = BrandPurpleLight, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                                if (player.guildName.isNotBlank()) {
+                                                    Text("Guild: ${player.guildName}", color = GoldCoin, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -52,6 +52,7 @@ import com.example.ui.screens.AdminOrdersScreen
 import com.example.ui.screens.AdminProductsScreen
 import com.example.ui.screens.AdminSettingsScreen
 import com.example.ui.screens.AdminUsersScreen
+import com.example.ui.screens.FreeFireUidLookupScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MyCodesScreen
 import com.example.ui.screens.MyOrdersScreen

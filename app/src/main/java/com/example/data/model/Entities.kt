@@ -176,16 +176,16 @@ data class AuditLogEntity(
 @Entity(tableName = "free_fire_api_config")
 data class FreeFireApiConfigEntity(
     @PrimaryKey val id: Int = 1,
-    val providerName: String = "Free Fire Global API",
-    val baseUrl: String = "",
-    val playerInfoEndpoint: String = "/api/v1/player/info",
+    val providerName: String = "FreeFireInfo API",
+    val baseUrl: String = "https://freefireinfo-zy9l.onrender.com",
+    val playerInfoEndpoint: String = "/api/v1/player-profile",
     val topUpEndpoint: String = "/api/v1/topup/create",
     val apiKey: String = "",
     val apiSecret: String = "",
     val defaultRegionCode: String = "BD",
-    val requestTimeoutMs: Long = 15000L,
+    val requestTimeoutMs: Long = 18000L,
     val apiEnabled: Boolean = true,
-    val isMockMode: Boolean = true,
+    val isMockMode: Boolean = false,
     val skipUidValidation: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 )

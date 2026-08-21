@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 
 enum class ScreenRoute {
     HOME,
+    UID_LOOKUP,
     MY_ORDERS,
     ADD_MONEY,
     MY_CODES,
@@ -191,9 +192,97 @@ class TopUpViewModel(application: Application) : AndroidViewModel(application) {
     val latestCompletedOrder = MutableStateFlow<OrderEntity?>(null)
     val showReceiptDialog = MutableStateFlow(false)
 
+    // --- UID Lookup Tool State (FreeFireInfo API) ---
+    val uidLookupInput = MutableStateFlow("")
+    val uidLookupServer = MutableStateFlow("BD") // Defaults to "BD"
+    val uidLookupLoading = MutableStateFlow(false)
+    val uidLookupResult = MutableStateFlow<PlayerInfoResult?>(null)
+    val uidLookupError = MutableStateFlow<String?>(null)
+    val uidLookupHistory = MutableStateFlow<List<String>>(listOf("192837465", "283746591", "374659182"))
+
     // --- Admin API Test State ---
     val apiTestResult = MutableStateFlow<PlayerInfoResult?>(null)
     val isTestingApi = MutableStateFlow(false)
+
+    fun performUidLookup(customUid: String? = null, customServer: String? = null) {
+        val targetUid = (customUid ?: uidLookupInput.value).trim()
+        val targetServer = (customServer ?: uidLookupServer.value).trim().ifBlank { "BD" }
+
+        if (targetUid.isBlank() || targetUid.length < 7 || !targetUid.all { it.isDigit() }) {
+            uidLookupError.value = "Please enter a valid 7 to 12 digit Free Fire Player UID (numbers only)."
+            uidLookupResult.value = null
+            return
+        }
+
+        viewModelScope.launch {
+            uidLookupLoading.value = true
+            uidLookupError.value = null
+            uidLookupResult.value = null
+
+            // Add to search history if not already present
+            val currentList = uidLookupHistory.value.toMutableList()
+            if (!currentList.contains(targetUid)) {
+                currentList.add(0, targetUid)
+                if (currentList.size > 8) currentList.removeLast()
+                uidLookupHistory.value = currentList
+            }
+
+            val result = repository.testPlayerApi(targetUid, targetServer)
+            uidLookupLoading.value = false
+
+            if (result.success && result.playerName.isNotBlank()) {
+                uidLookupResult.value = result
+                uidLookupError.value = null
+                showToast("Player Found: ${result.playerName} (Lv. ${result.level})")
+            } else {
+                uidLookupResult.value = null
+                val formattedErr = when {
+                    result.error?.contains("RATE_LIMITED") == true -> "API Rate Limit: Too many queries recently. Please wait a few seconds before searching again."
+                    result.error?.contains("TIMEOUT") == true -> "Connection Timeout: The Free Fire profile API server is warming up on Render. Please tap Search again."
+                    result.error?.contains("SERVER_WARMING_UP") == true -> "Server Starting: The profile service is currently booting up. Please retry in 5 seconds."
+                    result.error?.contains("PLAYER_NOT_FOUND") == true -> "Player Not Found: No Free Fire account matching UID $targetUid on $targetServer server."
+                    else -> result.error ?: "Unable to fetch player profile. Please verify UID and Server."
+                }
+                uidLookupError.value = formattedErr
+                showToast(formattedErr, true)
+            }
+        }
+    }
+
+    fun clearUidLookup() {
+        uidLookupInput.value = ""
+        uidLookupResult.value = null
+        uidLookupError.value = null
+    }
+
+    fun selectLookupFromHistory(uid: String) {
+        uidLookupInput.value = uid
+        performUidLookup(customUid = uid)
+    }
+
+    fun removeLookupHistory(uid: String) {
+        val currentList = uidLookupHistory.value.toMutableList()
+        currentList.remove(uid)
+        uidLookupHistory.value = currentList
+    }
+
+    fun startTopUpFromLookup(player: PlayerInfoResult) {
+        inputUid.value = player.uid
+        inputServer.value = player.region
+        inputServerName.value = if (player.region == "BD") "Bangladesh (BD)" else player.region
+        detectedPlayerName.value = player.playerName
+        verifiedPlayerInfo.value = player
+        playerCheckError.value = null
+
+        // Select a default Diamond package if none selected
+        if (selectedProduct.value == null) {
+            val firstDiamond = allProducts.value.firstOrNull { it.category == "diamonds" }
+            selectedProduct.value = firstDiamond
+        }
+
+        _currentRoute.value = ScreenRoute.CHECKOUT
+        showToast("Player ${player.playerName} loaded into Top-Up Checkout ✓")
+    }
 
     fun startCheckout(product: ProductEntity) {
         selectedProduct.value = product
