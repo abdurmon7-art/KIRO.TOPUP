@@ -57,6 +57,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,6 +75,7 @@ import com.example.ui.theme.BrandSurfaceNavy
 import com.example.ui.theme.BrandVioletBackground
 import com.example.ui.theme.DiamondCyan
 import com.example.ui.theme.GoldCoin
+import com.example.ui.theme.StatusErrorRed
 import com.example.ui.theme.StatusSuccessGreen
 import com.example.ui.theme.TextGrayMuted
 import com.example.ui.theme.TextSlate500
@@ -308,7 +311,7 @@ fun AccountScreen(
                                 fontSize = 14.sp
                             )
                             Text(
-                                text = if (currentUser?.role == "admin") "Tap to open management dashboard" else "Protected • Enter Admin PIN (1234)",
+                                text = if (currentUser?.role == "admin") "Tap to open management dashboard" else "Protected • Enter 5-Digit Admin PIN",
                                 color = if (currentUser?.role == "admin") StatusSuccessGreen else TextGrayMuted,
                                 fontSize = 11.sp
                             )
@@ -378,6 +381,7 @@ fun AccountScreen(
     // Admin PIN Dialog
     if (showAdminPinDialog) {
         var pin by remember { mutableStateOf("") }
+        var errorMessage by remember { mutableStateOf<String?>(null) }
 
         Dialog(onDismissRequest = { showAdminPinDialog = false }) {
             Card(
@@ -390,16 +394,23 @@ fun AccountScreen(
                     Icon(imageVector = Icons.Filled.Lock, contentDescription = null, tint = GoldCoin, modifier = Modifier.size(36.dp))
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(text = "Admin Access", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text(text = "Enter default Admin PIN (1234)", color = TextGrayMuted, fontSize = 12.sp)
+                    Text(text = "Enter 5-digit Admin PIN", color = TextGrayMuted, fontSize = 12.sp)
 
                     Spacer(modifier = Modifier.height(14.dp))
 
                     OutlinedTextField(
                         value = pin,
-                        onValueChange = { pin = it },
-                        placeholder = { Text("PIN (1234)", color = TextGrayMuted) },
+                        onValueChange = { newValue ->
+                            if (newValue.length <= 5 && newValue.all { it.isDigit() }) {
+                                pin = newValue
+                                errorMessage = null
+                            }
+                        },
+                        placeholder = { Text("Enter 5-digit PIN", color = TextGrayMuted) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         visualTransformation = PasswordVisualTransformation(),
+                        isError = errorMessage != null,
                         shape = RoundedCornerShape(10.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = GoldCoin,
@@ -411,6 +422,16 @@ fun AccountScreen(
                         ),
                         modifier = Modifier.fillMaxWidth().testTag("admin_pin_input")
                     )
+
+                    if (errorMessage != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = errorMessage!!,
+                            color = StatusErrorRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
@@ -428,9 +449,14 @@ fun AccountScreen(
 
                         Button(
                             onClick = {
-                                if (viewModel.authenticateAdmin(pin)) {
+                                if (pin.length != 5) {
+                                    errorMessage = "Incorrect password"
+                                    viewModel.showToast("Incorrect password", isError = true)
+                                } else if (viewModel.authenticateAdmin(pin)) {
                                     showAdminPinDialog = false
                                     onNavigate(ScreenRoute.ADMIN_DASHBOARD)
+                                } else {
+                                    errorMessage = "Incorrect password"
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = GoldCoin, contentColor = Color.Black),

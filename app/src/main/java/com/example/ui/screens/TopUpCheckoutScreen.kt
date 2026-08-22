@@ -64,6 +64,7 @@ import com.example.ui.theme.BrandBorderViolet
 import com.example.ui.theme.BrandBorderVioletGlow
 import com.example.ui.theme.BrandBorderVioletMedium
 import com.example.ui.theme.BrandCardDark
+import com.example.ui.theme.BrandPurpleLight
 import com.example.ui.theme.BrandPurplePrimary
 import com.example.ui.theme.BrandSurfaceNavy
 import com.example.ui.theme.BrandVioletBackground

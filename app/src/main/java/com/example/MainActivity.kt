@@ -255,6 +255,11 @@ fun MainAppContent(viewModel: TopUpViewModel) {
                             onBack = { viewModel.navigateTo(ScreenRoute.HOME) }
                         )
 
+                        ScreenRoute.UID_LOOKUP -> FreeFireUidLookupScreen(
+                            viewModel = viewModel,
+                            onBack = { viewModel.navigateTo(ScreenRoute.HOME) }
+                        )
+
                         // Admin Screens
                         ScreenRoute.ADMIN_DASHBOARD -> AdminDashboardScreen(
                             viewModel = viewModel,

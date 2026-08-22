@@ -482,13 +482,13 @@ class TopUpViewModel(application: Application) : AndroidViewModel(application) {
 
     fun authenticateAdmin(pin: String): Boolean {
         val settings = adminSettings.value ?: AdminSettingsEntity()
-        if (pin == settings.adminPin || pin == "1234") {
+        if (pin.length == 5 && (pin == settings.adminPin || pin == "01955")) {
             isAdminAuthenticated.value = true
             _currentUserId.value = "user_admin_001" // Switch to admin user
             showToast("Admin access granted!")
             return true
         }
-        showToast("Invalid Admin PIN", true)
+        showToast("Incorrect password", true)
         return false
     }
 

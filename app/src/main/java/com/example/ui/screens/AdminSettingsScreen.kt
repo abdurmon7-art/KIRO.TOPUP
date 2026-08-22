@@ -319,9 +319,15 @@ fun AdminSettingsScreen(
 
                             OutlinedTextField(
                                 value = adminPin,
-                                onValueChange = { adminPin = it },
-                                label = { Text("Admin Dashboard Access PIN", color = DiamondCyan) },
+                                onValueChange = { newValue ->
+                                    if (newValue.length <= 5 && newValue.all { it.isDigit() }) {
+                                        adminPin = newValue
+                                    }
+                                },
+                                label = { Text("Admin Dashboard Access PIN (5 digits)", color = DiamondCyan) },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                visualTransformation = PasswordVisualTransformation(),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             )

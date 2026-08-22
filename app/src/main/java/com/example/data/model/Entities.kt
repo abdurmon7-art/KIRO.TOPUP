@@ -155,7 +155,7 @@ data class AdminSettingsEntity(
     val walletSystemEnabled: Boolean = true,
     val ordersEnabled: Boolean = true,
     val isMockMode: Boolean = false,
-    val adminPin: String = "1234",
+    val adminPin: String = "01955",
     val websiteName: String = "KIRO.TOPUP",
     val currencySymbol: String = "৳",
     val updatedAt: Long = System.currentTimeMillis()

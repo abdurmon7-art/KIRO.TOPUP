@@ -91,7 +91,7 @@ abstract class AppDatabase : RoomDatabase() {
                 walletSystemEnabled = true,
                 ordersEnabled = true,
                 isMockMode = false,
-                adminPin = "1234",
+                adminPin = "01955",
                 websiteName = "KIRO.TOPUP",
                 currencySymbol = "৳"
             )
